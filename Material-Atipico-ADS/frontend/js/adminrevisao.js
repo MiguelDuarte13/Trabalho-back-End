@@ -1,21 +1,5 @@
-// Seletores genéricos do parceiro — sem side-effect se elementos não existirem
-document.querySelectorAll('.menu a').forEach(link => {
-    link.addEventListener('click', (e) => {
-        e.preventDefault();
-        console.log('Clique:', link.textContent);
-    });
-});
-
-document.querySelector('.login-btn')?.addEventListener('click', () => {
-    console.log('Login clicado');
-});
-
-document.querySelector('.search-btn')?.addEventListener('click', () => {
-    console.log('Busca clicada');
-});
-
 // ── Integração com sessao.js + materiais-store.js ──
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
 
     // Gate: só admin acessa
     const usuarioLogado = exigirLogin();
@@ -36,18 +20,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const materialId = params.get("id");
 
     if (materialId && Store) {
-        const material = Store.obterMaterialPorId(materialId);
-        if (material) popularPagina(material, Store);
+        const material = await MAApi.get("/materiais/"+encodeURIComponent(materialId));
+        if (material) await popularPagina(material, Store);
     }
 
     // Download do arquivo do material
     const downloadBtn = document.querySelector(".btn-download");
     if (downloadBtn) {
-        downloadBtn.addEventListener("click", () => {
+        downloadBtn.addEventListener("click", async () => {
             if (materialId && Store) {
-                const mat = Store.obterMaterialPorId(materialId);
+                const mat = await MAApi.get("/materiais/"+encodeURIComponent(materialId));
                 if (mat && mat.arquivoNome) {
-                    mostrarToast("Download de " + mat.arquivoNome + " iniciado!", "verde");
+                    try {await MAApi.baixar(mat);}catch(e){alert(e.message);}
                     return;
                 }
             }
@@ -59,15 +43,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const perfilBtn = document.querySelector(".btn-perfil");
     if (perfilBtn) {
         perfilBtn.addEventListener("click", () => {
-            window.location.href = "perfil.html";
+            alert("Dados do autor exibidos nesta página.");
         });
     }
 
-    carregarPreview(materialId, Store);
+    await carregarPreview(materialId, Store);
 });
 
 // Preenche os campos da página com dados reais do material
-function popularPagina(material, Store) {
+async function popularPagina(material, Store) {
     const rotuloCategoria = Store.ROTULOS_CATEGORIA[material.categoria] || material.categoria;
     const rotuloTipo = Store.ROTULOS_TIPO[material.tipo] || material.tipo;
     const dataFormatada = new Date(material.criadoEm).toLocaleDateString("pt-BR");
@@ -104,7 +88,7 @@ function popularPagina(material, Store) {
 
     // Autor
     if (material.autorEmail) {
-        const usuarios = getUsuarios();
+        const usuarios = await MAApi.get("/admin/usuarios");
         const autor = usuarios.find(function(u) { return u.email === material.autorEmail; });
         if (autor) {
             const nomeEl = document.querySelector(".autor-nome");
@@ -116,7 +100,7 @@ function popularPagina(material, Store) {
         }
 
         // Stats do autor
-        const matDoAutor = Store.obterMateriaisPorAutor(material.autorEmail);
+        const matDoAutor = (await MAApi.get("/admin/materiais")).filter(m=>m.autorEmail===material.autorEmail);
         const aprovados = matDoAutor.filter(function(m) { return m.status === "aprovado"; }).length;
         const pendentes = matDoAutor.filter(function(m) { return m.status === "pendente"; }).length;
 
@@ -127,12 +111,12 @@ function popularPagina(material, Store) {
     }
 }
 
-function carregarPreview(materialId, Store) {
+async function carregarPreview(materialId, Store) {
     const preview = document.querySelector(".preview-inner");
     if (!preview) return;
 
     if (materialId && Store) {
-        const material = Store.obterMaterialPorId(materialId);
+        const material = await MAApi.get("/materiais/"+encodeURIComponent(materialId));
         if (material && material.arquivoNome) {
             preview.innerHTML = `
                 <div class="preview-icon">
@@ -169,9 +153,9 @@ function aprovar() {
         "Deseja aprovar este material? Ele ficará visível para todos os usuários.",
         "Aprovar",
         "verde",
-        () => {
-            if (id && window.MaterialAtipicoStore) {
-                window.MaterialAtipicoStore.atualizarStatusMaterial(id, "aprovado");
+        async () => {
+            if (id) {
+                try {await MAApi.patch("/materiais/"+encodeURIComponent(id)+"/status",{status:"aprovado"});}catch(e){alert(e.message);return;}
             }
             fecharModal();
             mostrarToast("Material aprovado com sucesso!", "verde");
@@ -188,12 +172,12 @@ function rejeitar() {
 
     abrirModal(
         "Rejeitar Material",
-        "Deseja rejeitar este material? O autor será notificado.",
+        "Deseja rejeitar este material? O material ficará indisponível na biblioteca.",
         "Rejeitar",
         "vermelho",
-        () => {
-            if (id && window.MaterialAtipicoStore) {
-                window.MaterialAtipicoStore.atualizarStatusMaterial(id, "rejeitado");
+        async () => {
+            if (id) {
+                try {await MAApi.patch("/materiais/"+encodeURIComponent(id)+"/status",{status:"rejeitado"});}catch(e){alert(e.message);return;}
             }
             fecharModal();
             mostrarToast("Material rejeitado.", "vermelho");

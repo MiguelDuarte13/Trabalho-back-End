@@ -4,7 +4,7 @@
   Depende de sessao.js e materiais-store.js.
 */
 
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
 
     const usuarioLogado = exigirLogin();
     if (!usuarioLogado) return;
@@ -23,7 +23,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
     }
 
-    const material = Store.obterMaterialPorId(materialId);
+    let material; try { material = await MAApi.get("/materiais/"+encodeURIComponent(materialId)); } catch(e) { alert(e.message); location.href="meus-materiais.html"; return; }
 
     // Só o autor ou admin pode editar
     if (!material || (material.autorEmail !== usuarioLogado.email && !ehAdmin())) {
@@ -119,7 +119,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // ── Envio do formulário ──
-    document.getElementById("editar-form").addEventListener("submit", (e) => {
+    document.getElementById("editar-form").addEventListener("submit", async (e) => {
         e.preventDefault();
 
         const titulo    = document.getElementById("editar-titulo").value.trim();
@@ -164,10 +164,10 @@ document.addEventListener("DOMContentLoaded", () => {
             faixaMax,
         };
 
-        if (novoArquivo)    camposAtualizados.arquivoNome = novoArquivo.name;
+        if (novoArquivo) { camposAtualizados.arquivoNome = novoArquivo.name; try {camposAtualizados.arquivoDados=await MAApi.arquivo(novoArquivo);}catch(e){alert(e.message);return;} }
         if (novaCapaDataUrl) camposAtualizados.capa = novaCapaDataUrl;
 
-        Store.editarMaterialStore(materialId, camposAtualizados);
+        try { await MAApi.put("/materiais/"+encodeURIComponent(materialId),camposAtualizados); } catch(e) { alert(e.message); return; }
 
         // Exibe popup de sucesso
         const overlay = document.getElementById("editar-popup-overlay");

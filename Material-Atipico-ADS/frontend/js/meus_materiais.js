@@ -1,4 +1,4 @@
-document.addEventListener("DOMContentLoaded", () => {
+document.addEventListener("DOMContentLoaded", async () => {
 
     const usuarioLogado = exigirLogin(); // sessao.js — redireciona pra login.html se não logado
     if (!usuarioLogado) return;
@@ -14,13 +14,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const navNome = document.getElementById("nav-usuario-nome");
     if (navNome) navNome.textContent = `${usuarioLogado.nome} · ${usuarioLogado.tipo}`;
 
-    let meusMateriais = Store.obterMateriaisPorAutor(usuarioLogado.email);
-    const favoritos = Store.obterFavoritos();
+    let meusMateriais, favoritos, resumos; try {meusMateriais=await MAApi.get("/materiais?meus=true"); favoritos=new Set((await MAApi.get("/favoritos")).map(m=>m.id));resumos=await MAApi.resumos(meusMateriais);}catch(e){alert(e.message);return;}
 
     // ── Estatísticas reais ──
     const totalDownloads = meusMateriais.reduce((soma, m) => soma + (m.downloads || 0), 0);
     const avaliacoes = meusMateriais
-        .map((m) => Store.obterResumoAvaliacoes(m.id))
+        .map((m) => resumos[m.id])
         .filter((r) => r.total > 0);
     const mediaGeral = avaliacoes.length
         ? avaliacoes.reduce((soma, r) => soma + r.media, 0) / avaliacoes.length
@@ -45,7 +44,7 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderizarLista() {
         if (!lista) return;
 
-        meusMateriais = Store.obterMateriaisPorAutor(usuarioLogado.email);
+        
 
         if (!meusMateriais.length) {
             lista.innerHTML = `<p style="color:#888;">Você ainda não postou nenhum material. <a href="criar.html">Crie o primeiro!</a></p>`;
@@ -55,7 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
         lista.innerHTML = meusMateriais
             .map((material) => {
                 const rotuloCategoria = Store.ROTULOS_CATEGORIA[material.categoria] || "Outros";
-                const resumo = Store.obterResumoAvaliacoes(material.id);
+                const resumo = resumos[material.id];
                 const status = material.status || "pendente";
                 const avaliacaoTexto = resumo.total
                     ? `<span><i class="fa-solid fa-star"></i> ${resumo.media.toFixed(1)}</span>`
@@ -64,9 +63,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 // Travar/destravar só faz sentido pra material aprovado (já visível ao público)
                 // ou já travado (pra poder reverter). Pendente/rejeitado nem aparecem na vitrine.
                 let botaoTravar = "";
-                if (status === "aprovado") {
+                if (ehAdmin() && status === "aprovado") {
                     botaoTravar = `<button class="btn-action btn-action--travar" data-acao="travar">Travar material</button>`;
-                } else if (status === "bloqueado") {
+                } else if (ehAdmin() && status === "bloqueado") {
                     botaoTravar = `<button class="btn-action btn-action--destravar" data-acao="destravar">Destravar material</button>`;
                 }
 
@@ -108,10 +107,10 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         lista.querySelectorAll('[data-acao="travar"], [data-acao="destravar"]').forEach((botao) => {
-            botao.addEventListener("click", () => {
+            botao.addEventListener("click", async () => {
                 const id = botao.closest(".material-item").dataset.id;
                 const novoStatus = botao.dataset.acao === "travar" ? "bloqueado" : "aprovado";
-                Store.atualizarStatusMaterial(id, novoStatus);
+                try {await MAApi.patch("/materiais/"+encodeURIComponent(id)+"/status",{status:novoStatus});meusMateriais=await MAApi.get("/materiais?meus=true");}catch(e){alert(e.message);return;}
                 renderizarLista();
             });
         });

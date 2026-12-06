@@ -3,7 +3,9 @@
 //  Depende de sessao.js e materiais-store.js (carregados antes no HTML).
 // =====================================================
 
-const usuarioLogado = exigirLogin();
+(async function(){
+let usuarioLogado = exigirLogin();
+if(usuarioLogado){usuarioLogado=await MAApi.get("/me");salvarUsuarioLogado(usuarioLogado);}
 
 if (usuarioLogado) {
   const Store = window.MaterialAtipicoStore;
@@ -17,11 +19,12 @@ if (usuarioLogado) {
   if (navNome) navNome.textContent = `${usuarioLogado.nome} · ${usuarioLogado.tipo}`;
 
   // ── Materiais publicados pelo usuário ──
-  const meusMateriais = Store.obterMateriaisPorAutor(usuarioLogado.email);
+  const meusMateriais = await MAApi.get("/materiais?meus=true");
+  const resumos=await MAApi.resumos(meusMateriais);
 
   const totalDownloads = meusMateriais.reduce((soma, m) => soma + (m.downloads || 0), 0);
   const avaliacoes = meusMateriais
-    .map((m) => Store.obterResumoAvaliacoes(m.id))
+    .map((m) => resumos[m.id])
     .filter((r) => r.total > 0);
   const mediaGeral = avaliacoes.length
     ? avaliacoes.reduce((soma, r) => soma + r.media, 0) / avaliacoes.length
@@ -42,7 +45,7 @@ if (usuarioLogado) {
 
   function criarCardHTML(material) {
     const rotuloCategoria = Store.ROTULOS_CATEGORIA[material.categoria] || "Outros";
-    const resumo = Store.obterResumoAvaliacoes(material.id);
+    const resumo = resumos[material.id];
     const avaliacaoTexto = resumo.total ? `⭐ ${resumo.media.toFixed(1)}` : "🆕 Novo";
 
     return `
@@ -85,3 +88,5 @@ function textoTempoDeConta(criadoEmIso) {
   if (diffMeses < 12) return `${diffMeses}m`;
   return `${Math.floor(diffMeses / 12)}+`;
 }
+
+})().catch(e=>alert(e.message));

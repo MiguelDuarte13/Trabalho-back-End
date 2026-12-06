@@ -39,14 +39,14 @@ function criarCardHTML(material) {
     </div>`;
 }
 
-function filtrarCards() {
+async function filtrarCards() {
   if (!grid) return;
 
   const texto     = (navSearch?.value || sectionSearch?.value || '').toLowerCase().trim();
   const categoria = categorySelect?.value || '';
   const tipo      = typeSelect?.value || '';
 
-  const todos = Store.obterMateriaisPublicos();
+  let todos; try {todos=await MAApi.get("/materiais");}catch(e){grid.textContent=e.message;return;}
   const filtrados = todos.filter((material) => {
     const okTexto     = !texto || material.titulo.toLowerCase().includes(texto) || material.descricao.toLowerCase().includes(texto);
     const okCategoria = !categoria || material.categoria === categoria;

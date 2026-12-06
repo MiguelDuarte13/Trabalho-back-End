@@ -1,427 +1,568 @@
-/* detalhesMaterial.js
-   --------------------------------------------------------------------------
-   "Detalhes do Material" (detalhesMaterial.html):
+
+/*
+  detalhesMaterial.js
+  MaterialAtípico - Integração com a API
+
+  Consulta:
+  GET http://localhost:3000/api/materiais/:id
 */
 
-document.addEventListener("DOMContentLoaded", () => {
-  const usuarioLogado = exigirLogin(); // sessao.js — redireciona pra login.html se não logado
-  if (!usuarioLogado) return;
+document.addEventListener("DOMContentLoaded", async () => {
+  const API_URL = "http://localhost:3000/api";
 
+  // Verifica se o usuário está logado
+  const usuarioLogado = exigirLogin();
+
+  if (!usuarioLogado) {
+    return;
+  }
+
+  // Exibe o nome do usuário no menu
   const navNome = document.getElementById("nav-usuario-nome");
-  if (navNome) navNome.textContent = `${usuarioLogado.nome} · ${usuarioLogado.tipo}`;
 
-  const Store = window.MaterialAtipicoStore;
-  if (!Store) {
-    console.error("materiais-store.js precisa ser carregado antes de detalhesMaterial.js");
-    return;
+  if (navNome) {
+    navNome.textContent =
+      `${usuarioLogado.nome} · ${usuarioLogado.tipo}`;
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const idParam = params.get("id");
+  // Elementos da página
+  const tituloEl = document.getElementById("material-titulo");
+  const tagsEl = document.getElementById("material-tags");
+  const descricaoEl = document.getElementById("material-descricao");
+  const downloadBtn = document.getElementById("download-btn");
 
-  // Sem id na URL -> mostra o material de exemplo (seed-1).
-  // Com id na URL que não existe -> mostra estado de "não encontrado".
-  const idAlvo = idParam || "seed-1";
-  const material = Store.obterMaterialPorId(idAlvo);
+  const autorNomeEl = document.getElementById("author-nome");
+  const autorTipoEl = document.getElementById("author-tipo");
+  const autorBioEl = document.getElementById("author-bio");
+  const autorMateriaisEl = document.getElementById(
+    "author-stat-materiais"
+  );
+  const autorAvaliacaoEl = document.getElementById(
+    "author-stat-avaliacao"
+  );
+  const autorVisitarLink = document.getElementById(
+    "author-visitar-link"
+  );
 
-  if (!material) {
-    mostrarMaterialNaoEncontrado(idAlvo);
-    return;
+  const ratingMediaEl = document.getElementById("rating-media");
+  const ratingEstrelasEl = document.getElementById("rating-estrelas");
+  const ratingContagemEl = document.getElementById(
+    "rating-contagem"
+  );
+  const ratingBarsEl = document.getElementById("rating-bars");
+
+  const listaComentarios = document.getElementById(
+    "lista-comentarios"
+  );
+
+  const favoritoBtn = document.getElementById(
+    "fav-btn-detalhe"
+  );
+
+  const adminCard = document.getElementById(
+    "admin-acoes-card"
+  );
+
+  // Lê o ID do material pela URL
+  const parametros = new URLSearchParams(
+    window.location.search
+  );
+
+  const idMaterial = parametros.get("id") || "seed-1";
+
+  // Rótulos das categorias
+  const categorias = {
+    tea: "TEA",
+    tdah: "TDAH",
+    dislexia: "Dislexia",
+    outros: "Outros"
+  };
+
+  // Rótulos dos tipos
+  const tipos = {
+    atividade: "Atividade",
+    apostila: "Apostila",
+    jogo: "Jogo",
+    video: "Vídeo",
+    pdf: "PDF",
+    outro: "Outro"
+  };
+
+  // Evita inserir HTML vindo da API
+  function escaparHTML(valor) {
+    return String(valor ?? "").replace(
+      /[&<>"']/g,
+      (caractere) => {
+        const entidades = {
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;"
+        };
+
+        return entidades[caractere];
+      }
+    );
   }
 
-  // Material pendente/rejeitado só é visível pro autor e pro admin —
-  // pro resto da comunidade ele "não existe" até ser aprovado.
-  const ehDono = material.autorEmail === usuarioLogado.email;
-  if (material.status && material.status !== "aprovado" && !ehDono && !ehAdmin()) {
-    mostrarMaterialEmAnalise(material.status);
-    return;
-  }
-
-  let estrelaSelecionada = 0;
-
-  renderizarCabecalho(material);
-  renderizarFavorito(material.id);
-  renderizarAutor(material);
-  renderizarAcoesAdmin(material);
-
-  // Botão de favoritar no detalhe
-  function renderizarFavorito(materialId) {
-    const btn = document.getElementById("fav-btn-detalhe");
-    const icon = document.getElementById("fav-icon-detalhe");
-    if (!btn || !icon) return;
-
-    function atualizar() {
-      const favoritado = Store.ehFavorito(materialId);
-      btn.classList.toggle("is-active", favoritado);
-      icon.className = favoritado ? "fa-solid fa-heart" : "fa-regular fa-heart";
-      btn.setAttribute("aria-label", favoritado ? "Remover dos favoritos" : "Favoritar material");
-      btn.title = favoritado ? "Remover dos favoritos" : "Favoritar material";
+  // Formata a data
+  function formatarData(data) {
+    if (!data) {
+      return "Data não informada";
     }
 
-    atualizar();
+    const objetoData = new Date(data);
 
-    btn.addEventListener("click", () => {
-      Store.alternarFavorito(materialId);
-      atualizar();
-    });
+    if (Number.isNaN(objetoData.getTime())) {
+      return "Data não informada";
+    }
+
+    return objetoData.toLocaleDateString("pt-BR");
   }
-  renderizarResumoAvaliacoes(material.id);
-  renderizarComentarios(material.id);
-  renderizarEstrelasInput(material.id);
-  configurarEnvio(material.id);
 
-  // Cartão "Autor do Material" — antes mostrava sempre "Maria Silva" fixo
-  function renderizarAutor(material) {
-    const nomeEl = document.getElementById("author-nome");
-    const tipoEl = document.getElementById("author-tipo");
-    const bioEl = document.getElementById("author-bio");
-    const statMateriaisEl = document.getElementById("author-stat-materiais");
-    const statAvaliacaoEl = document.getElementById("author-stat-avaliacao");
-    const visitarLink = document.getElementById("author-visitar-link");
+  // Converte uma nota em estrelas
+  function textoEstrelas(nota) {
+    const valor = Number(nota);
 
-    const autorEmail = material.autorEmail;
-    const registro = autorEmail ? getUsuarios().find((u) => u.email === autorEmail) : null;
+    if (!Number.isFinite(valor)) {
+      return "☆☆☆☆☆";
+    }
 
-    const nome = material.autor || (registro && registro.nome) || "Equipe MaterialAtípico";
-    const tipo = (registro && registro.tipo) || (autorEmail ? "" : "Equipe MaterialAtípico");
-    const bio = registro
-      ? registro.biografia || "Esse usuário ainda não escreveu uma bio."
-      : "Conteúdo oficial da plataforma MaterialAtípico.";
+    const quantidade = Math.max(
+      0,
+      Math.min(5, Math.round(valor))
+    );
 
-    if (nomeEl) nomeEl.textContent = nome;
-    if (tipoEl) tipoEl.textContent = tipo || "—";
-    if (bioEl) bioEl.textContent = bio;
+    return "★".repeat(quantidade) +
+      "☆".repeat(5 - quantidade);
+  }
 
-    const materiaisDoAutor = autorEmail ? Store.obterMateriaisPorAutor(autorEmail) : [];
-    if (statMateriaisEl) statMateriaisEl.textContent = autorEmail ? materiaisDoAutor.length : "—";
+  // Desativa funcionalidades ainda não integradas
+  function desativarFuncionalidadesPendentes() {
 
-    const avaliacoes = materiaisDoAutor
-      .map((m) => Store.obterResumoAvaliacoes(m.id))
-      .filter((r) => r.total > 0);
-    const media = avaliacoes.length
-      ? avaliacoes.reduce((soma, r) => soma + r.media, 0) / avaliacoes.length
-      : null;
-    if (statAvaliacaoEl) statAvaliacaoEl.textContent = media ? `${media.toFixed(1)} ★` : "—";
+    if (downloadBtn) {
+      downloadBtn.disabled = true;
+      downloadBtn.title =
+        "Download ainda não integrado à API";
+      downloadBtn.style.opacity = "0.5";
+      downloadBtn.style.cursor = "not-allowed";
+    }
 
-    if (visitarLink) {
-      // Só dá pra "visitar perfil" quando o autor é o próprio usuário logado
-      // (a plataforma ainda não tem visualização pública do perfil de outros usuários).
-      visitarLink.style.display = autorEmail && autorEmail === usuarioLogado.email ? "" : "none";
+    const reviewBox = document.getElementById(
+      "review-box"
+    );
+
+
+
+    if (adminCard) adminCard.style.display = "none";
+
+    if (autorVisitarLink) {
+      autorVisitarLink.style.display = "none";
     }
   }
 
-  // Cartão de ações de admin (bloquear/desbloquear/excluir) — só pra quem é admin
-  function renderizarAcoesAdmin(material) {
-    const card = document.getElementById("admin-acoes-card");
-    if (!card) return;
+  // Exibe o material recebido da API
+  function renderizarMaterial(material) {
+    console.log("Material recebido da API:", material);
 
-    if (!ehAdmin() || material.base) {
-      card.style.display = "none";
-      return;
+    // Título
+    if (tituloEl) {
+      tituloEl.textContent =
+        material.titulo || "Material sem título";
     }
 
-    card.style.display = "";
+    document.title =
+      `${material.titulo || "Material"} - MaterialAtípico`;
 
-    const btnBloquear = document.getElementById("btn-admin-bloquear");
-    const btnExcluir = document.getElementById("btn-admin-excluir");
-    const bloqueado = material.status === "bloqueado";
+    // Categoria, tipo e data
+    const categoria =
+      categorias[material.categoria] ||
+      material.categoria ||
+      "Outros";
 
-    btnBloquear.textContent = bloqueado ? "✅ Desbloquear material" : "🚫 Bloquear material";
-    btnBloquear.classList.toggle("btn-bloquear", !bloqueado);
-    btnBloquear.classList.toggle("btn-desbloquear", bloqueado);
+    const tipo =
+      tipos[material.tipo] ||
+      material.tipo ||
+      "Material";
 
-    btnBloquear.onclick = () => {
-      Store.atualizarStatusMaterial(material.id, bloqueado ? "aprovado" : "bloqueado");
-      window.location.reload();
-    };
+    const data = formatarData(material.criadoEm);
 
-    btnExcluir.onclick = () => {
-      if (!confirm(`Excluir "${material.titulo}" definitivamente? Essa ação não pode ser desfeita.`)) return;
-      Store.excluirMaterial(material.id);
-      alert("Material excluído.");
-      window.location.href = "material.html";
-    };
-  }
-
-  // Cabeçalho
-  function renderizarCabecalho(material) {
-    const tituloEl = document.getElementById("material-titulo");
-    if (tituloEl) tituloEl.textContent = material.titulo;
-
-    const tagsEl = document.getElementById("material-tags");
     if (tagsEl) {
-      const categoriaLabel = Store.ROTULOS_CATEGORIA[material.categoria] || "Outros";
-      const tipoLabel = Store.ROTULOS_TIPO[material.tipo] || "Material";
-      const dataFormatada = new Date(material.criadoEm).toLocaleDateString("pt-BR");
-
       tagsEl.innerHTML = `
-        <span class="tag purple">${Store.escapeHtml(categoriaLabel)}</span>
-        <span class="tag purple">${Store.escapeHtml(tipoLabel)}</span>
-        <span class="tag gray">${dataFormatada}</span>
+        <span class="tag purple">
+          ${escaparHTML(categoria)}
+        </span>
+
+        <span class="tag purple">
+          ${escaparHTML(tipo)}
+        </span>
+
+        <span class="tag gray">
+          ${escaparHTML(data)}
+        </span>
       `;
     }
 
-    const descEl = document.getElementById("material-descricao");
-    if (descEl) {
-      let html = `<p class="description">${Store.escapeHtml(material.descricao)}</p>`;
+    // Descrição
+    if (descricaoEl) {
+      descricaoEl.innerHTML = "";
+
+      const paragrafo = document.createElement("p");
+      paragrafo.className = "description";
+      paragrafo.textContent =
+        material.descricao ||
+        "Este material ainda não possui descrição.";
+
+      descricaoEl.appendChild(paragrafo);
+
       if (material.instrucoes) {
-        html += `<p class="description"><strong>Instruções de uso:</strong> ${Store.escapeHtml(material.instrucoes)}</p>`;
+        const instrucoes = document.createElement("p");
+        instrucoes.className = "description";
+
+        const titulo = document.createElement("strong");
+        titulo.textContent = "Instruções de uso: ";
+
+        instrucoes.appendChild(titulo);
+        instrucoes.appendChild(
+          document.createTextNode(material.instrucoes)
+        );
+
+        descricaoEl.appendChild(instrucoes);
       }
-      descEl.innerHTML = html;
     }
 
-    const downloadBtn = document.getElementById("download-btn");
+    // Botão de download
     if (downloadBtn) {
       downloadBtn.textContent = material.arquivoNome
         ? `⬇ Baixar Material (${material.arquivoNome})`
         : "⬇ Baixar Material (PDF)";
     }
 
-    document.title = `${material.titulo} – MaterialAtípico`;
-  }
-
-  //Resumo de avaliações
-  function renderizarResumoAvaliacoes(materialId) {
-    const resumo = Store.obterResumoAvaliacoes(materialId);
-
-    const mediaEl = document.getElementById("rating-media");
-    const estrelasEl = document.getElementById("rating-estrelas");
-    const contagemEl = document.getElementById("rating-contagem");
-    const barsEl = document.getElementById("rating-bars");
-
-    if (mediaEl) mediaEl.textContent = resumo.total ? resumo.media.toFixed(1) : "—";
-    if (estrelasEl) estrelasEl.textContent = textoEstrelas(resumo.media);
-    if (contagemEl) {
-      contagemEl.textContent = `${resumo.total} ${resumo.total === 1 ? "avaliação" : "avaliações"}`;
+    // Autor
+    if (autorNomeEl) {
+      autorNomeEl.textContent =
+        material.autor || "Equipe MaterialAtípico";
     }
 
-    if (barsEl) {
-      barsEl.innerHTML = [5, 4, 3, 2, 1]
-        .map((valor) => {
-          const quantidade = resumo.distribuicao[valor] || 0;
-          const porcentagem = resumo.total ? Math.round((quantidade / resumo.total) * 100) : 0;
-          return `
-            <div class="bar-item">
-              <span>${valor} ★</span>
-              <div class="bar"><div class="fill" style="width:${porcentagem}%"></div></div>
-              <span class="count">${quantidade}</span>
-            </div>`;
-        })
-        .join("");
-    }
-  }
-
-  // Comentários 
-  function renderizarComentarios(materialId) {
-    const lista = document.getElementById("lista-comentarios");
-    if (!lista) return;
-
-    const avaliacoes = Store.obterAvaliacoes(materialId)
-      .slice()
-      .sort((a, b) => new Date(b.criadoEm) - new Date(a.criadoEm));
-
-    if (!avaliacoes.length) {
-      lista.innerHTML = `<p class="comentario-vazio">Ainda não há avaliações para este material. Seja o primeiro a avaliar!</p>`;
-      return;
+    if (autorTipoEl) {
+      autorTipoEl.textContent =
+        material.base ? "Equipe MaterialAtípico" : "Autor";
     }
 
-    const usuarioAtual = Store.obterUsuarioLogado();
-
-    lista.innerHTML = avaliacoes
-      .map((avaliacao) => {
-        const ehVoce = avaliacao.usuarioId === usuarioAtual;
-        const nome = ehVoce ? "Você" : `Usuário ${avaliacao.usuarioId.slice(-4).toUpperCase()}`;
-        const textoComentario = avaliacao.comentario
-          ? `<p class="comment-text">${Store.escapeHtml(avaliacao.comentario)}</p>`
-          : `<p class="comment-text comment-text--vazio">Avaliou sem deixar comentário.</p>`;
-
-        return `
-          <div class="comment">
-            <div class="comment-header">
-              <div class="avatar"></div>
-              <div>
-                <div class="comment-user">${Store.escapeHtml(nome)}</div>
-                <div class="comment-time">${Store.tempoRelativo(avaliacao.criadoEm)} · ${textoEstrelas(avaliacao.estrelas)}</div>
-              </div>
-            </div>
-            ${textoComentario}
-          </div>`;
-      })
-      .join("");
-  }
-
-  // Estrelas do formulário 
-  function renderizarEstrelasInput(materialId) {
-    const container = document.getElementById("review-stars");
-    if (!container) return;
-
-    const avaliacaoExistente = Store.obterAvaliacaoDoUsuario(materialId);
-    estrelaSelecionada = avaliacaoExistente ? avaliacaoExistente.estrelas : 0;
-
-    container.innerHTML = "";
-    for (let valor = 1; valor <= 5; valor++) {
-      const botao = document.createElement("button");
-      botao.type = "button";
-      botao.className = "estrela-input";
-      botao.dataset.valor = String(valor);
-      botao.setAttribute("aria-label", `${valor} ${valor === 1 ? "estrela" : "estrelas"}`);
-      botao.setAttribute("aria-pressed", "false");
-      botao.textContent = "★";
-
-      botao.addEventListener("mouseenter", () => pintarEstrelas(valor));
-      botao.addEventListener("focus", () => pintarEstrelas(valor));
-      botao.addEventListener("click", () => {
-        estrelaSelecionada = valor;
-        pintarEstrelas(valor);
-        atualizarRotuloEstrelas(valor);
-        esconderAviso();
-      });
-
-      container.appendChild(botao);
+    if (autorBioEl) {
+      autorBioEl.textContent = material.base
+        ? "Conteúdo oficial da plataforma MaterialAtípico."
+        : "Material compartilhado na plataforma.";
     }
 
-    container.addEventListener("mouseleave", () => pintarEstrelas(estrelaSelecionada));
-
-    pintarEstrelas(estrelaSelecionada);
-    atualizarRotuloEstrelas(estrelaSelecionada);
-
-    const comentarioEl = document.getElementById("avaliacao-comentario");
-    if (avaliacaoExistente && comentarioEl) {
-      comentarioEl.value = avaliacaoExistente.comentario || "";
-      atualizarRotuloEstrelas(estrelaSelecionada, true);
+    // Estatísticas do autor não estão na resposta da API
+    if (autorMateriaisEl) {
+      autorMateriaisEl.textContent = "—";
     }
-  }
 
-  function pintarEstrelas(ate) {
-    document.querySelectorAll("#review-stars .estrela-input").forEach((botao) => {
-      const valor = Number(botao.dataset.valor);
-      botao.classList.toggle("preenchida", valor <= ate);
-      botao.setAttribute("aria-pressed", String(valor === ate));
-    });
-  }
-
-  function atualizarRotuloEstrelas(valor, jaAvaliou) {
-    const label = document.getElementById("review-stars-label");
-    if (!label) return;
-    if (!valor) {
-      label.textContent = "Toque em uma estrela para avaliar";
-    } else {
-      const sufixo = jaAvaliou ? " (sua avaliação atual)" : "";
-      label.textContent = `Sua nota: ${valor} ${valor === 1 ? "estrela" : "estrelas"}${sufixo}`;
+    if (autorAvaliacaoEl) {
+      autorAvaliacaoEl.textContent = "—";
     }
+
+    // Avaliação geral do material
+    const nota = Number(material.avaliacao);
+
+    const possuiNota =
+      material.avaliacao !== null &&
+      material.avaliacao !== undefined &&
+      material.avaliacao !== "" &&
+      Number.isFinite(nota);
+
+    if (ratingMediaEl) {
+      ratingMediaEl.textContent = possuiNota
+        ? nota.toFixed(1).replace(".", ",")
+        : "—";
+    }
+
+    if (ratingEstrelasEl) {
+      ratingEstrelasEl.textContent = possuiNota
+        ? textoEstrelas(nota)
+        : "☆☆☆☆☆";
+    }
+
+    // A API não forneceu quantidade/distribuição
+    // de avaliações individuais
+    if (ratingContagemEl) {
+      ratingContagemEl.textContent =
+        "Quantidade de avaliações indisponível";
+    }
+
+    if (ratingBarsEl) {
+      ratingBarsEl.innerHTML = "";
+    }
+
+    // Comentários individuais ainda não estão integrados
+    if (listaComentarios) {
+      listaComentarios.innerHTML = `
+        <p class="comentario-vazio">
+          Os comentários serão exibidos após
+          a integração das avaliações com a API.
+        </p>
+      `;
+    }
+
+    desativarFuncionalidadesPendentes();
+    if(downloadBtn && material.temArquivo){downloadBtn.disabled=false;downloadBtn.title="Baixar arquivo";downloadBtn.style.opacity="1";downloadBtn.style.cursor="pointer";downloadBtn.onclick=()=>MAApi.baixar(material).catch(e=>alert(e.message));}
+    configurarFavoritos();
+    configurarAvaliacoes();
   }
 
-  // Envio do formulário de avaliação
-  function configurarEnvio(materialId) {
-    const botaoEnviar = document.getElementById("btn-enviar-avaliacao");
-    const comentarioEl = document.getElementById("avaliacao-comentario");
-    if (!botaoEnviar) return;
+  // Esconde partes que não podem ser usadas sem material
+  function ocultarConteudoIndisponivel() {
+    if (tagsEl) {
+      tagsEl.innerHTML = "";
+    }
 
-    botaoEnviar.addEventListener("click", () => {
-      if (!estrelaSelecionada) {
-        mostrarAviso("Selecione de 1 a 5 estrelas antes de enviar.", "erro");
+    if (downloadBtn) {
+      downloadBtn.style.display = "none";
+    }
+
+    if (favoritoBtn) {
+      favoritoBtn.style.display = "none";
+    }
+
+    const ratingCard = document.querySelector(
+      ".rating-card"
+    );
+
+    if (ratingCard) {
+      ratingCard.style.display = "none";
+    }
+
+    const commentsCard = document.querySelector(
+      ".comments-card"
+    );
+
+    if (commentsCard) {
+      commentsCard.style.display = "none";
+    }
+
+    const authorCard = document.querySelector(
+      ".author-card"
+    );
+
+    if (authorCard) {
+      authorCard.style.display = "none";
+    }
+
+    if (adminCard) adminCard.style.display = "none";
+  }
+
+  // Material não encontrado
+  function mostrarNaoEncontrado() {
+    if (tituloEl) {
+      tituloEl.textContent = "Material não encontrado";
+    }
+
+    if (descricaoEl) {
+      descricaoEl.textContent =
+        "Este material não foi encontrado. " +
+        "Ele pode ter sido removido ou o link está incorreto.";
+    }
+
+    ocultarConteudoIndisponivel();
+  }
+
+  // Erro de conexão
+  function mostrarErroConexao() {
+    if (tituloEl) {
+      tituloEl.textContent = "Erro ao carregar material";
+    }
+
+    if (descricaoEl) {
+      descricaoEl.textContent =
+        "Não foi possível conectar ao servidor. " +
+        "Verifique se o back-end está funcionando " +
+        "em http://localhost:3000.";
+    }
+
+    ocultarConteudoIndisponivel();
+  }
+
+
+  async function configurarFavoritos() {
+    if (!favoritoBtn) return;
+    const icone = document.getElementById('fav-icon-detalhe');
+    function pintar(ativo) {
+      favoritoBtn.classList.toggle('is-active', ativo);
+      if (icone) icone.className = ativo ? 'fa-solid fa-heart' : 'fa-regular fa-heart';
+      favoritoBtn.title = ativo ? 'Remover dos favoritos' : 'Favoritar material';
+    }
+    try { const salvos = await MAApi.get('/favoritos'); pintar(salvos.some(m => String(m.id) === idMaterial)); }
+    catch (e) { console.warn(e.message); }
+    favoritoBtn.onclick = async () => {
+      favoritoBtn.disabled = true;
+      try { const r = await MAApi.post('/favoritos/' + encodeURIComponent(idMaterial), {}); pintar(r.favorito); }
+      catch (e) { alert(e.message); }
+      finally { favoritoBtn.disabled = false; }
+    };
+  }
+
+  async function configurarAvaliacoes() {
+    const id = encodeURIComponent(idMaterial);
+    const estrelas = document.getElementById('review-stars');
+    const rotulo = document.getElementById('review-stars-label');
+    const comentario = document.getElementById('avaliacao-comentario');
+    const enviar = document.getElementById('btn-enviar-avaliacao');
+    const aviso = document.getElementById('aviso-avaliacao');
+    let nota = 0;
+    function pintar(n) {
+      if (!estrelas) return;
+      estrelas.querySelectorAll('button').forEach((b,i) => b.classList.toggle('preenchida', i < n));
+      if (rotulo) rotulo.textContent = n ? `Sua nota: ${n} estrela(s)` : 'Toque em uma estrela para avaliar';
+    }
+    if (estrelas) {
+      estrelas.replaceChildren();
+      for (let i=1;i<=5;i++) {
+        const b = document.createElement('button'); b.type='button'; b.className='estrela-input'; b.textContent='★';
+        b.setAttribute('aria-label', i+' estrelas');
+        b.onclick=()=>{ nota=i; pintar(i); }; estrelas.appendChild(b);
+      }
+    }
+    async function atualizar() {
+      const resumo = await MAApi.get('/materiais/'+id+'/avaliacoes');
+      if (ratingMediaEl) ratingMediaEl.textContent = resumo.total ? resumo.media.toFixed(1) : '—';
+      if (ratingEstrelasEl) ratingEstrelasEl.textContent = textoEstrelas(resumo.media);
+      if (ratingContagemEl) ratingContagemEl.textContent = resumo.total + ' avaliações';
+      if (ratingBarsEl) ratingBarsEl.innerHTML = [5,4,3,2,1].map(v=>{
+        const q=resumo.distribuicao[v]||0, pct=resumo.total?Math.round(q/resumo.total*100):0;
+        return `<div class="bar-item"><span>${v} ★</span><div class="bar"><div class="fill" style="width:${pct}%"></div></div><span class="count">${q}</span></div>`;
+      }).join('');
+      if (listaComentarios) {
+        listaComentarios.replaceChildren();
+        if (!resumo.avaliacoes.length) listaComentarios.textContent='Ainda não há avaliações.';
+        for (const a of resumo.avaliacoes) {
+          const el=document.createElement('div'); el.className='comment';
+          const h=document.createElement('div'); h.className='comment-user'; h.textContent=a.usuarioId || 'Usuário';
+          const t=document.createElement('p'); t.className='comment-text'; t.textContent=`${textoEstrelas(a.estrelas)} ${a.comentario || ''}`;
+          el.append(h,t); listaComentarios.appendChild(el);
+        }
+      }
+      const meuEmail = usuarioLogado.email;
+      const minha = resumo.avaliacoes.find(a=>a.usuarioId===meuEmail);
+      if (minha) { nota=minha.estrelas; pintar(nota); if(comentario) comentario.value=minha.comentario||''; }
+    }
+    try { await atualizar(); } catch(e) { console.warn('Avaliações:',e.message); }
+    if (enviar) enviar.onclick=async()=>{
+      if (!nota) { alert('Selecione de 1 a 5 estrelas.'); return; }
+      enviar.disabled=true;
+      try {
+        await MAApi.put('/materiais/'+id+'/avaliacoes', {estrelas:nota, comentario:comentario?.value||''});
+        await atualizar();
+        if (aviso) { aviso.hidden=false; aviso.textContent='Avaliação enviada!'; }
+      } catch(e) { alert('Erro ao avaliar: '+e.message); }
+      finally { enviar.disabled=false; }
+    };
+  }
+
+  // Carrega o material pelo ID
+  async function carregarMaterial() {
+    if (tituloEl) {
+      tituloEl.textContent = "Carregando material...";
+    }
+
+    if (descricaoEl) {
+      descricaoEl.textContent =
+        "Aguarde enquanto buscamos os dados na API.";
+    }
+
+    try {
+      const resposta = await fetch(
+        `${API_URL}/materiais/${encodeURIComponent(idMaterial)}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json", Authorization: "Bearer "+sessionStorage.getItem("ma_api_token")
+          },
+          cache: "no-store"
+        }
+      );
+
+      console.log(
+        "Status da API de detalhes:",
+        resposta.status
+      );
+
+      if (resposta.status === 404) {
+        mostrarNaoEncontrado();
         return;
       }
 
-      Store.salvarAvaliacao(materialId, estrelaSelecionada, comentarioEl ? comentarioEl.value : "");
+      if (!resposta.ok) {
+        throw new Error(
+          `Erro HTTP ${resposta.status}`
+        );
+      }
 
-      mostrarAviso("Avaliação enviada! Obrigado por contribuir.", "sucesso");
-      renderizarResumoAvaliacoes(materialId);
-      renderizarComentarios(materialId);
-      atualizarRotuloEstrelas(estrelaSelecionada, true);
+      const material = await resposta.json();
 
-      const textoOriginal = botaoEnviar.textContent;
-      botaoEnviar.disabled = true;
-      botaoEnviar.textContent = "Avaliação enviada!";
-      setTimeout(() => {
-        botaoEnviar.disabled = false;
-        botaoEnviar.textContent = textoOriginal;
-      }, 1800);
-    });
-  }
+      if (
+        !material ||
+        typeof material !== "object" ||
+        Array.isArray(material) ||
+        !material.id
+      ) {
+        throw new Error(
+          "Resposta inválida da API de materiais."
+        );
+      }
 
-  function mostrarAviso(texto, tipo) {
-    const avisoEl = document.getElementById("aviso-avaliacao");
-    if (!avisoEl) return;
-    avisoEl.hidden = false;
-    avisoEl.textContent = texto;
-    avisoEl.className = `aviso-avaliacao aviso-avaliacao--${tipo}`;
-  }
+      // Não exibe conteúdo que não está aprovado,
+      // salvo quando o usuário é o autor ou administrador.
+      // Essa verificação no navegador é apenas visual;
+      // o back-end também deve controlar o acesso.
+      const ehDono =
+        material.autorEmail &&
+        usuarioLogado.email &&
+        material.autorEmail === usuarioLogado.email;
 
-  function esconderAviso() {
-    const avisoEl = document.getElementById("aviso-avaliacao");
-    if (avisoEl) avisoEl.hidden = true;
-  }
+      const administrador =
+        typeof ehAdmin === "function" && ehAdmin();
 
-  //Texto "★★★☆☆" representando a nota (0 a 5) 
-  function textoEstrelas(media) {
-    const arredondado = Math.round(media);
-    let texto = "";
-    for (let i = 1; i <= 5; i++) {
-      texto += i <= arredondado ? "★" : "☆";
+      if (
+        material.status &&
+        material.status !== "aprovado" &&
+        !ehDono &&
+        !administrador
+      ) {
+        if (tituloEl) {
+          tituloEl.textContent =
+            material.status === "bloqueado"
+              ? "Material bloqueado"
+              : "Material em análise";
+        }
+
+        if (descricaoEl) {
+          descricaoEl.textContent =
+            "Este material ainda não está disponível publicamente.";
+        }
+
+        ocultarConteudoIndisponivel();
+        return;
+      }
+
+      renderizarMaterial(material);
+
+      console.log(
+        "Detalhes integrados com sucesso!"
+      );
+
+    } catch (erro) {
+      console.error(
+        "Erro ao carregar detalhes:",
+        erro
+      );
+
+      mostrarErroConexao();
     }
-    return texto;
   }
 
-  // Estado de "material não encontrado" (id inválido) 
-  function mostrarMaterialNaoEncontrado(idAlvo) {
-    const tituloEl = document.getElementById("material-titulo");
-    if (tituloEl) tituloEl.textContent = "Material não encontrado";
-
-    const tagsEl = document.getElementById("material-tags");
-    if (tagsEl) tagsEl.innerHTML = "";
-
-    const descEl = document.getElementById("material-descricao");
-    if (descEl) {
-      descEl.innerHTML = `<p class="description">Não encontramos um material com o id "${Store.escapeHtml(
-        idAlvo
-      )}". Ele pode ter sido removido, ou o link usado está incorreto.</p>`;
-    }
-
-    ["download-btn", "rating-card", "review-box"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.style.display = "none";
-    });
-
-    const ratingCard = document.querySelector(".rating-card");
-    if (ratingCard) ratingCard.style.display = "none";
-
-    const comentariosCard = document.querySelector(".comments-card");
-    if (comentariosCard) comentariosCard.style.display = "none";
-
-    const authorCard = document.querySelector(".author-card");
-    if (authorCard) authorCard.style.display = "none";
-  }
-
-  // Estado de "material ainda em análise" (pendente/rejeitado/bloqueado, visto por quem não é dono/admin)
-  function mostrarMaterialEmAnalise(status) {
-    const tituloEl = document.getElementById("material-titulo");
-    if (tituloEl) tituloEl.textContent = status === "bloqueado" ? "Material bloqueado" : "Material em análise";
-
-    const tagsEl = document.getElementById("material-tags");
-    if (tagsEl) tagsEl.innerHTML = "";
-
-    const descEl = document.getElementById("material-descricao");
-    if (descEl) {
-      const texto =
-        status === "bloqueado"
-          ? "Esse material foi bloqueado pelo administrador e não está mais disponível publicamente."
-          : "Esse material ainda está em análise pelo administrador e não está disponível publicamente.";
-      descEl.innerHTML = `<p class="description">${texto}</p>`;
-    }
-
-    ["download-btn"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.style.display = "none";
-    });
-
-    const ratingCard = document.querySelector(".rating-card");
-    if (ratingCard) ratingCard.style.display = "none";
-
-    const comentariosCard = document.querySelector(".comments-card");
-    if (comentariosCard) comentariosCard.style.display = "none";
-
-    const authorCard = document.querySelector(".author-card");
-    if (authorCard) authorCard.style.display = "none";
-  }
+  // Inicia a consulta
+  await carregarMaterial();
 });

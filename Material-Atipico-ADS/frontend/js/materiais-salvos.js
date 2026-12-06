@@ -1,7 +1,7 @@
 // ── MATERIAIS SALVOS ──
 // Depende de sessao.js e materiais-store.js (carregados antes no HTML).
 
-window.onload = function () {
+window.onload = async function () {
     var usuarioLogado = exigirLogin();
     if (!usuarioLogado) return;
 
@@ -16,10 +16,11 @@ window.onload = function () {
     var navNome = document.getElementById("nav-usuario-nome");
     if (navNome) navNome.textContent = usuarioLogado.nome + " · " + usuarioLogado.tipo;
 
-    var meusMateriais = Store.obterMateriaisPorAutor(usuarioLogado.email);
+    var meusMateriais = await MAApi.get("/materiais?meus=true").catch(() => []);
+    var resumos = await MAApi.resumos(meusMateriais);
     var totalDownloads = meusMateriais.reduce(function (soma, m) { return soma + (m.downloads || 0); }, 0);
     var avaliacoes = meusMateriais
-        .map(function (m) { return Store.obterResumoAvaliacoes(m.id); })
+        .map(function (m) { return resumos[m.id]; })
         .filter(function (r) { return r.total > 0; });
     var mediaGeral = avaliacoes.length
         ? avaliacoes.reduce(function (soma, r) { return soma + r.media; }, 0) / avaliacoes.length
@@ -37,11 +38,13 @@ window.onload = function () {
     renderizarCards(Store);
 };
 
-function renderizarCards(Store) {
+async function renderizarCards(Store) {
     var grid = document.querySelector(".saved-grid");
     if (!grid) return;
 
-    var favoritos = Store.obterFavoritos();
+    var materiaisFavoritos;
+    try { materiaisFavoritos = await MAApi.get("/favoritos"); } catch (e) { alert(e.message); return; }
+    var favoritos = new Set(materiaisFavoritos.map(m => String(m.id)));
     var elSalvos = document.getElementById("stat-salvos");
     if (elSalvos) elSalvos.textContent = favoritos.size;
 
@@ -50,15 +53,16 @@ function renderizarCards(Store) {
         return;
     }
 
-    var todos = Store.obterTodosMateriais();
-    var materiais = todos.filter(function (m) { return favoritos.has(m.id); });
+    var todos = materiaisFavoritos;
+    var materiais = todos.filter(function (m) { return favoritos.has(String(m.id)); });
 
+    var resumos = await MAApi.resumos(materiais);
     grid.innerHTML = "";
 
     materiais.forEach(function (material) {
         var categoria = material.categoria || "outros";
         var rotuloCategoria = Store.ROTULOS_CATEGORIA[categoria] || "Outros";
-        var resumo = Store.obterResumoAvaliacoes(material.id);
+        var resumo = resumos[material.id];
         var avaliacaoTexto = resumo.total
             ? "<span class='saved-rating'>⭐ " + resumo.media.toFixed(1) + "</span>"
             : "";
@@ -96,9 +100,9 @@ function renderizarCards(Store) {
     });
 
     grid.querySelectorAll(".btn-favorito").forEach(function (botao) {
-        botao.onclick = function () {
+        botao.onclick = async function () {
             var id = botao.closest(".saved-card").dataset.id;
-            Store.alternarFavorito(id);
+            try { await MAApi.post("/favoritos/" + encodeURIComponent(id), {}); } catch(e) { alert(e.message); return; }
             renderizarCards(Store);
         };
     });

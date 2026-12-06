@@ -4,7 +4,20 @@ const { gerarToken } = require('./auth');
 const { exigirLogin, exigirAdmin } = require('./middleware');
 const M = require('./models');
 
+const fs = require('fs');
+const path = require('path');
+const pasta = process.env.UPLOAD_DIR || path.join(__dirname, '../data/uploads');
 const r = express.Router();
+function salvarArquivo(id, body) {
+  if (body.arquivoDados === undefined) return {};
+  const nome = path.basename(String(body.arquivoNome || '').replace(/\\/g, '/'));
+  if (!/\.(pdf|docx?|jpe?g|png)$/i.test(nome) || typeof body.arquivoDados !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.arquivoDados)) throw new Error('Arquivo inválido.');
+  const bytes = Buffer.from(body.arquivoDados, 'base64');
+  if (!bytes.length || bytes.length > 15*1024*1024) throw new Error('Limite de arquivo: 15 MB.');
+  fs.mkdirSync(pasta, {recursive:true}); fs.writeFileSync(path.join(pasta,id), bytes);
+  return {arquivoNome:nome, temArquivo:true};
+}
+
 const db = () => store.db;
 const todosMateriais = () =>
   [...db().materiais, ...M.MATERIAIS_BASE].sort((a, b) => new Date(b.criadoEm) - new Date(a.criadoEm));
@@ -47,7 +60,7 @@ r.patch('/me', exigirLogin, (req, res) => {
   if (tipo !== undefined && !M.TIPOS_USUARIO.includes(tipo)) return res.status(400).json({ erro: 'Tipo inválido.' });
   const u = req.usuario;
   if (nome !== undefined) u.nome = String(nome).trim();
-  if (tipo !== undefined) u.tipo = tipo;
+  if (tipo !== undefined && u.tipo !== 'Admin') u.tipo = tipo;
   if (biografia !== undefined) u.biografia = String(biografia);
   if (notificacoes) u.notificacoes = { ...u.notificacoes, ...notificacoes };
   store.salvar();
@@ -83,6 +96,13 @@ r.get('/admin/materiais', exigirLogin, exigirAdmin, (req, res) => {
   res.json(db().materiais.filter((m) => !status || m.status === status));
 });
 
+r.get('/materiais/:id/download', exigirLogin, (req,res) => {
+  const m = achar(req.params.id);
+  if (!m || !m.temArquivo || !fs.existsSync(path.join(pasta,m.id))) return res.status(404).json({erro:'Arquivo não disponível.'});
+  if (m.status !== 'aprovado' && req.usuario.tipo !== 'Admin' && m.autorEmail !== req.usuario.email) return res.status(403).json({erro:'Material indisponível.'});
+  res.set('X-Content-Type-Options','nosniff');
+  res.download(path.join(pasta,m.id),m.arquivoNome,err=>{if(!err && m.status==='aprovado'){m.downloads=(m.downloads||0)+1;store.salvar();} else if(err&&!res.headersSent)res.status(500).end();});
+});
 r.get('/materiais/:id', (req, res) => {
   const m = achar(req.params.id);
   if (!m) return res.status(404).json({ erro: 'Material não encontrado.' });
@@ -104,9 +124,10 @@ r.post('/materiais', exigirLogin, (req, res) => {
   const material = {
     id: M.gerarId('m'), titulo: b.titulo.trim(), categoria: b.categoria, tipo: b.tipo, descricao: b.descricao.trim(),
     tags: Array.isArray(b.tags) ? b.tags : [], downloads: 0, avaliacao: 0, capa: b.capa || null,
-    arquivoNome: b.arquivoNome || null, criadoEm: new Date().toISOString(),
+    arquivoNome: b.arquivoNome || null, instrucoes: b.instrucoes || '', faixaMin: b.faixaMin || '', faixaMax: b.faixaMax || '', criadoEm: new Date().toISOString(),
     autor: req.usuario.nome, autorEmail: req.usuario.email, status: 'pendente', // sempre entra na fila de aprovação
   };
+  try { Object.assign(material, salvarArquivo(material.id,b)); } catch(e) { return res.status(400).json({erro:e.message}); }
   db().materiais.unshift(material);
   store.salvar();
   res.status(201).json(material);
@@ -121,9 +142,10 @@ r.put('/materiais/:id', exigirLogin, (req, res) => {
     return res.status(403).json({ erro: 'Sem permissão para editar este material.' });
   const erros = M.validarMaterial(req.body, { parcial: true });
   if (erros.length) return res.status(400).json({ erros });
-  const { titulo, categoria, tipo, descricao, tags, capa, arquivoNome } = req.body;
-  const campos = Object.fromEntries(Object.entries({ titulo, categoria, tipo, descricao, tags, capa, arquivoNome })
+  const { titulo, categoria, tipo, descricao, tags, capa, arquivoNome, instrucoes, faixaMin, faixaMax } = req.body;
+  const campos = Object.fromEntries(Object.entries({ titulo, categoria, tipo, descricao, tags, capa, arquivoNome, instrucoes, faixaMin, faixaMax })
     .filter(([, v]) => v !== undefined));
+  try { Object.assign(campos,salvarArquivo(atual.id,req.body)); } catch(e) { return res.status(400).json({erro:e.message}); }
   db().materiais[i] = { ...atual, ...campos, status: 'pendente', editadoEm: new Date().toISOString() };
   store.salvar();
   res.json(db().materiais[i]);
@@ -150,11 +172,13 @@ r.delete('/materiais/:id', exigirLogin, exigirAdmin, (req, res) => {
 /* ───────────── FAVORITOS (materiais-salvos.js) ───────────── */
 r.get('/favoritos', exigirLogin, (req, res) => {
   const ids = new Set(db().favoritos[req.usuario.email] || []);
-  res.json(todosMateriais().filter((m) => ids.has(m.id)));
+  res.json(todosMateriais().filter((m) => ids.has(m.id) && (m.status === "aprovado" || m.autorEmail === req.usuario.email || req.usuario.tipo === "Admin")));
 });
 
 r.post('/favoritos/:id', exigirLogin, (req, res) => { // alterna (alternarFavorito)
-  if (!achar(req.params.id)) return res.status(404).json({ erro: 'Material não encontrado.' });
+  const m=achar(req.params.id);
+  if (!m) return res.status(404).json({ erro: 'Material não encontrado.' });
+  if(m.status!=="aprovado" && m.autorEmail!==req.usuario.email && req.usuario.tipo!=="Admin") return res.status(403).json({erro:"Material indisponível."});
   const set = new Set(db().favoritos[req.usuario.email] || []);
   set.has(req.params.id) ? set.delete(req.params.id) : set.add(req.params.id);
   db().favoritos[req.usuario.email] = [...set];
@@ -173,12 +197,15 @@ r.get('/materiais/:id/avaliacoes', (req, res) => {
 
 // 1 avaliação por usuário/material: a nova substitui a antiga (salvarAvaliacao)
 r.put('/materiais/:id/avaliacoes', exigirLogin, (req, res) => {
-  if (!achar(req.params.id)) return res.status(404).json({ erro: 'Material não encontrado.' });
+  const materialAvaliado = achar(req.params.id);
+  if (!materialAvaliado) return res.status(404).json({ erro: 'Material não encontrado.' });
+  if (materialAvaliado.status !== 'aprovado') return res.status(403).json({ erro: 'Material indisponível para avaliação.' });
   const estrelas = Math.min(5, Math.max(1, Math.round(Number(req.body.estrelas))));
   if (Number.isNaN(estrelas)) return res.status(400).json({ erro: 'Informe estrelas de 1 a 5.' });
   const nova = { usuarioId: req.usuario.email, estrelas, comentario: String(req.body.comentario || '').trim(), criadoEm: new Date().toISOString() };
   const resto = (db().avaliacoes[req.params.id] || []).filter((a) => a.usuarioId !== req.usuario.email);
   db().avaliacoes[req.params.id] = [nova, ...resto];
+  materialAvaliado.avaliacao = db().avaliacoes[req.params.id].reduce((s,a)=>s+a.estrelas,0)/db().avaliacoes[req.params.id].length;
   store.salvar();
   res.json(nova);
 });

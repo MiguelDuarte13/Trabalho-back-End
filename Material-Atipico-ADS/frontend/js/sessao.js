@@ -30,7 +30,7 @@ function salvarUsuarioLogado(usuario) {
 // Bloqueia a página se não houver usuário logado; redireciona para login.
 function exigirLogin() {
   const usuario = obterUsuarioLogado();
-  if (!usuario) {
+  if (!usuario || !sessionStorage.getItem("ma_api_token")) {
     window.location.href = 'login.html';
     return null;
   }
@@ -58,6 +58,7 @@ function atualizarUsuarioLogado(patch) {
 
 function logout() {
   sessionStorage.removeItem(CHAVE_LOGADO);
+  sessionStorage.removeItem('ma_api_token');
   window.location.href = 'login.html';
 }
 
@@ -66,27 +67,13 @@ function ehAdmin() {
   return !!usuario && usuario.tipo === 'Admin';
 }
 
-// Garante que sempre exista uma conta admin pra acessar o painel de aprovação.
-// Idempotente: só cria se ainda não tiver nenhum usuário com tipo 'Admin'.
-function seedAdmin() {
-  const usuarios = getUsuarios();
-  if (usuarios.some((u) => u.tipo === 'Admin')) return;
-
-  usuarios.push({
-    nome: 'Administrador',
-    email: 'admin@materialatipico.com',
-    senha: 'admin123',
-    tipo: 'Admin',
-    biografia: 'Conta de administração da plataforma.',
-    criadoEm: new Date().toISOString(),
-    notificacoes: { materialAprovado: true, novasAvaliacoes: true, newsletter: false },
-  });
-  salvarUsuarios(usuarios);
-}
-seedAdmin();
+// A conta administrativa deve ser gerenciada no back-end.
+// Não criar credenciais administrativas no navegador.
 
 // Esconde o item "Admin" da sidebar pra quem não é admin (roda em toda página logada).
 document.addEventListener('DOMContentLoaded', () => {
   const linkAdmin = document.getElementById('sidebar-admin-link');
   if (linkAdmin && !ehAdmin()) linkAdmin.remove();
 });
+
+document.addEventListener('DOMContentLoaded',()=>{document.querySelectorAll('.avatar-dropdown-item--danger').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();logout();}));});

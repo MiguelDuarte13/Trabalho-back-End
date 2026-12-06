@@ -1,123 +1,59 @@
-// CHAVE_LOGADO, getUsuarios, salvarUsuarios vêm de sessao.js (carregado antes deste script)
+// Integração inicial: autenticação com a API Node.js.
+// As demais páginas ainda usam armazenamento local e serão migradas separadamente.
+const API_BASE = 'http://localhost:3000/api';
 sessionStorage.removeItem(CHAVE_LOGADO);
-
-// Exibe uma mensagem de feedback abaixo do formulário
-// tipo pode ser 'erro' (vermelho) ou 'sucesso' (verde)
+sessionStorage.removeItem('ma_api_token');
 function mostrarMsg(id, texto, tipo) {
   const el = document.getElementById(id);
   el.textContent = texto;
   el.className = 'form-msg ' + tipo;
   el.hidden = false;
 }
-
-// ---------- CADASTRO ----------
-document.getElementById('btn-cadastro').addEventListener('click', function () {
-  const nome     = document.getElementById('cad-nome').value.trim();
-  const email    = document.getElementById('cad-email').value.trim();
-  const senha    = document.getElementById('cad-senha').value;
+async function enviar(caminho, dados) {
+  let resposta;
+  try {
+    resposta = await fetch(API_BASE + caminho, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(dados)
+    });
+  } catch (_) {
+    throw new Error('Não foi possível conectar à API. Inicie o back-end com npm start.');
+  }
+  const json = await resposta.json().catch(() => ({}));
+  if (!resposta.ok) throw new Error(json.erro || (json.erros || []).join(', ') || 'Erro na requisição.');
+  return json;
+}
+document.getElementById('btn-cadastro').addEventListener('click', async function () {
+  const nome = document.getElementById('cad-nome').value.trim();
+  const email = document.getElementById('cad-email').value.trim();
+  const senha = document.getElementById('cad-senha').value;
   const confirma = document.getElementById('cad-confirma').value;
-  const tipo     = document.getElementById('cad-tipo').value;
-  const termos   = document.getElementById('termos').checked;
-
-  // Validações básicas
-  if (!nome || !email || !senha || !tipo) {
-    mostrarMsg('msg-cadastro', 'Preencha todos os campos.', 'erro');
-    return;
-  }
-  if (!document.getElementById('cad-email').checkValidity()) {
-    mostrarMsg('msg-cadastro', 'Digite um email válido.', 'erro');
-    return;
-  }
-  if (senha !== confirma) {
-    mostrarMsg('msg-cadastro', 'As senhas não coincidem.', 'erro');
-    return;
-  }
-  if (senha.length < 6) {
-    mostrarMsg('msg-cadastro', 'Senha deve ter pelo menos 6 caracteres.', 'erro');
-    return;
-  }
-  if (!termos) {
-    mostrarMsg('msg-cadastro', 'Aceite os termos para continuar.', 'erro');
-    return;
-  }
-
-  const usuarios = getUsuarios();
-
-  // Verifica se o email já existe
-  if (usuarios.find(u => u.email === email)) {
-    mostrarMsg('msg-cadastro', 'Email já cadastrado.', 'erro');
-    return;
-  }
-
-  // Cria o objeto do novo usuário (seguindo o modelo do usuarios.json)
-  const novoUsuario = {
-    nome: nome,
-    email: email,
-    senha: senha,
-    tipo: tipo,
-    biografia: '',
-    criadoEm: new Date().toISOString(),
-    notificacoes: {
-      materialAprovado: true,
-      novasAvaliacoes:  true,
-      newsletter:       false
-    }
-  };
-
-  usuarios.push(novoUsuario);
-  salvarUsuarios(usuarios);
-
-  mostrarMsg('msg-cadastro', 'Conta criada com sucesso! Faça login.', 'sucesso');
-
-  // Volta para aba de login após 1.5s
-  setTimeout(() => {
+  const tipo = document.getElementById('cad-tipo').value;
+  const termos = document.getElementById('termos').checked;
+  if (!nome || !email || !senha || !tipo) return mostrarMsg('msg-cadastro', 'Preencha todos os campos.', 'erro');
+  if (!document.getElementById('cad-email').checkValidity()) return mostrarMsg('msg-cadastro', 'Digite um email válido.', 'erro');
+  if (senha !== confirma) return mostrarMsg('msg-cadastro', 'As senhas não coincidem.', 'erro');
+  if (senha.length < 6) return mostrarMsg('msg-cadastro', 'Senha deve ter pelo menos 6 caracteres.', 'erro');
+  if (!termos) return mostrarMsg('msg-cadastro', 'Aceite os termos para continuar.', 'erro');
+  this.disabled = true;
+  try {
+    await enviar('/auth/cadastro', { nome, email, senha, tipo });
+    mostrarMsg('msg-cadastro', 'Conta criada na API! Faça login.', 'sucesso');
     document.getElementById('radio-login').checked = true;
-  }, 1500);
+  } catch (erro) { mostrarMsg('msg-cadastro', erro.message, 'erro'); }
+  finally { this.disabled = false; }
 });
-
-// ---------- LOGIN ----------
-document.getElementById('btn-login').addEventListener('click', function () {
+document.getElementById('btn-login').addEventListener('click', async function () {
   const email = document.getElementById('login-email').value.trim();
   const senha = document.getElementById('login-senha').value;
-
-  if (!email || !senha) {
-    mostrarMsg('msg-login', 'Preencha email e senha.', 'erro');
-    return;
-  }
-  if (!document.getElementById('login-email').checkValidity()) {
-    mostrarMsg('msg-login', 'Digite um email válido.', 'erro');
-    return;
-  }
-
-  const usuarios = getUsuarios();
-
-  // Procura usuário com email E senha correspondentes
-  const usuario = usuarios.find(u => u.email === email && u.senha === senha);
-
-  if (!usuario) {
-    mostrarMsg('msg-login', 'Email ou senha incorretos.', 'erro');
-    return;
-  }
-
-  // Conta bloqueada pelo administrador
-  if (usuario.bloqueada) {
-    mostrarMsg('msg-login', 'Conta bloqueada pelo administrador. Entre em contato com o suporte.', 'erro');
-    return;
-  }
-
-  // Salva os dados do usuário logado (sem a senha por boa prática)
-  const usuarioLogado = {
-    nome: usuario.nome,
-    email: usuario.email,
-    tipo: usuario.tipo,
-    biografia: usuario.biografia,
-    criadoEm: usuario.criadoEm,
-    notificacoes: usuario.notificacoes
-  };
-
-  salvarUsuarioLogado(usuarioLogado);
-
-  // Redireciona para a home do usuário logado
-  window.location.href = '/paginas/home-logado.html';
+  if (!email || !senha) return mostrarMsg('msg-login', 'Preencha email e senha.', 'erro');
+  if (!document.getElementById('login-email').checkValidity()) return mostrarMsg('msg-login', 'Digite um email válido.', 'erro');
+  this.disabled = true;
+  try {
+    const { token, usuario } = await enviar('/auth/login', { email, senha });
+    sessionStorage.setItem('ma_api_token', token);
+    salvarUsuarioLogado(usuario);
+    window.location.href = 'home-logado.html';
+  } catch (erro) { mostrarMsg('msg-login', erro.message, 'erro'); }
+  finally { this.disabled = false; }
 });
-

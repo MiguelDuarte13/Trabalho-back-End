@@ -35,7 +35,7 @@ uploadArea.addEventListener("drop", function (e) {
   e.preventDefault();
   uploadArea.classList.remove("drag-ativo");
   const arquivo = e.dataTransfer.files[0];
-  if (arquivo) mostrarInfoArquivo(arquivo, uploadArea);
+  if (arquivo) { inputArquivo.files = e.dataTransfer.files; mostrarInfoArquivo(arquivo, uploadArea); }
 });
 
 
@@ -70,7 +70,7 @@ campoDescricao.addEventListener("input", function () {
 
 
 // ── Validação e Envio do Formulário ──
-document.getElementById("btn-enviar").addEventListener("click", function () {
+document.getElementById("btn-enviar").addEventListener("click", async function () {
 
   // Coleta os valores dos campos obrigatórios
   const titulo     = document.getElementById("input-titulo").value.trim();
@@ -106,27 +106,18 @@ document.getElementById("btn-enviar").addEventListener("click", function () {
     return;
   }
 
-  // Tudo preenchido corretamente! Salva no store real (puxado depois em
-  // meus-materiais.html, perfil.html e material.html).
-  Store.salvarMaterial({
-    id: Store.gerarId("m"),
-    titulo,
-    categoria,
-    tipo,
-    descricao,
-    tags: [],
-    downloads: 0,
-    avaliacao: 0,
-    capa: capaDataUrl,
-    arquivoNome: arquivo.name,
-    criadoEm: new Date().toISOString(),
-    autor: usuarioLogado.nome,
-    autorEmail: usuarioLogado.email,
-    status: "pendente",
-  });
+  const botao = document.getElementById('btn-enviar');
+  botao.disabled = true;
+  try {
+    await MAApi.post('/materiais', {
+      titulo, categoria, tipo, descricao, tags: [], capa: capaDataUrl,
+      arquivoNome: arquivo.name, arquivoDados: await MAApi.arquivo(arquivo), faixaMin: document.querySelectorAll(".form-group-half select")[0]?.value, faixaMax: document.querySelectorAll(".form-group-half select")[1]?.value
+    });
+    alert('Material enviado para aprovação no servidor!');
+    window.location.href = 'meus-materiais.html';
+  } catch (erro) { alert('Não foi possível publicar: ' + erro.message); }
+  finally { botao.disabled = false; }
 
-  alert("Material enviado para aprovação! O administrador irá analisá-lo em breve.");
-  window.location.href = "meus-materiais.html";
 });
 
 

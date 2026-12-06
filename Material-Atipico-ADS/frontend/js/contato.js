@@ -7,7 +7,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const form = document.getElementById("form-contato");
   if (!form) return;
 
-  form.addEventListener("submit", function (evento) {
+  form.addEventListener("submit", async function (evento) {
     evento.preventDefault();
 
     const nome = document.getElementById("nome").value.trim();
@@ -20,16 +20,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    const mensagens = JSON.parse(localStorage.getItem(CHAVE_MENSAGENS) || "[]");
-    mensagens.push({
-      nome: nome,
-      email: email,
-      assunto: assunto === "Selecione um assunto" ? "" : assunto,
-      mensagem: mensagem,
-      criadoEm: new Date().toISOString(),
-      lida: false,
-    });
-    localStorage.setItem(CHAVE_MENSAGENS, JSON.stringify(mensagens));
+    try {
+      await MAApi.post('/contato', { nome, email, assunto: assunto === 'Selecione um assunto' ? '' : assunto, mensagem });
+    } catch (erro) { mostrarMsg(erro.message, 'erro'); return; }
 
     mostrarMsg("Mensagem enviada! Nossa equipe vai responder em breve.", "sucesso");
     form.reset();

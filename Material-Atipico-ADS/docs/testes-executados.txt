@@ -1,0 +1,44 @@
+
+> material-atipico-backend@1.0.0 test
+> node --test test/*.test.js
+
+TAP version 13
+# Subtest: fluxo completo: cadastro → envio → aprovação → vitrine → avaliação → favorito
+ok 1 - fluxo completo: cadastro → envio → aprovação → vitrine → avaliação → favorito
+  ---
+  duration_ms: 268.911875
+  type: 'test'
+  ...
+# Subtest: admin: bloqueio de conta, contato e exclusão
+ok 2 - admin: bloqueio de conta, contato e exclusão
+  ---
+  duration_ms: 131.362913
+  type: 'test'
+  ...
+# Subtest: token válido pode ser verificado
+ok 3 - token válido pode ser verificado
+  ---
+  duration_ms: 1.183936
+  type: 'test'
+  ...
+# Subtest: tokens inválidos ou adulterados são rejeitados sem exceção
+ok 4 - tokens inválidos ou adulterados são rejeitados sem exceção
+  ---
+  duration_ms: 1.033795
+  type: 'test'
+  ...
+# Subtest: perfil, senha, upload, edição e download com autorização
+ok 5 - perfil, senha, upload, edição e download com autorização
+  ---
+  duration_ms: 343.612606
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 596.106613

@@ -3,8 +3,9 @@
 
 var usuarioLogado = exigirLogin();
 
-window.onload = function () {
+window.onload = async function () {
     if (!usuarioLogado) return;
+    try {usuarioLogado=await MAApi.get("/me");salvarUsuarioLogado(usuarioLogado);}catch(e){alert(e.message);return;}
     carregarDadosPerfil();
     carregarNotificacoes();
 };
@@ -15,6 +16,8 @@ window.onload = function () {
 function carregarDadosPerfil() {
     document.getElementById("nome").value = usuarioLogado.nome;
     document.getElementById("email").value = usuarioLogado.email;
+    document.getElementById("email").readOnly=true;
+    if(usuarioLogado.tipo==="Admin"){const el=document.getElementById("tipo");el.add(new Option("Admin","Admin"));el.disabled=true;}
     document.getElementById("tipo").value = usuarioLogado.tipo;
     document.getElementById("bio").value = usuarioLogado.biografia || "";
 
@@ -22,7 +25,7 @@ function carregarDadosPerfil() {
     if (navNome) navNome.textContent = usuarioLogado.nome + " · " + usuarioLogado.tipo;
 
     atualizarHeaderPerfil();
-    atualizarEstatisticas();
+    atualizarEstatisticas().catch(e=>alert(e.message));
 }
 
 // Header estático no topo da página (profile-info) — mostrava "Maria Silva" fixo
@@ -34,14 +37,15 @@ function atualizarHeaderPerfil() {
     if (bioHeader) bioHeader.textContent = usuarioLogado.biografia || "Adicione uma bio abaixo.";
 }
 
-function atualizarEstatisticas() {
+async function atualizarEstatisticas() {
     var Store = window.MaterialAtipicoStore;
     if (!Store) return;
 
-    var meusMateriais = Store.obterMateriaisPorAutor(usuarioLogado.email);
+    var meusMateriais = await MAApi.get("/materiais?meus=true");
+    var resumos=await MAApi.resumos(meusMateriais);
     var totalDownloads = meusMateriais.reduce(function (soma, m) { return soma + (m.downloads || 0); }, 0);
     var avaliacoes = meusMateriais
-        .map(function (m) { return Store.obterResumoAvaliacoes(m.id); })
+        .map(function (m) { return resumos[m.id]; })
         .filter(function (r) { return r.total > 0; });
     var mediaGeral = avaliacoes.length
         ? avaliacoes.reduce(function (soma, r) { return soma + r.media; }, 0) / avaliacoes.length
@@ -57,10 +61,10 @@ function atualizarEstatisticas() {
     if (elAvaliacao) elAvaliacao.textContent = mediaGeral ? mediaGeral.toFixed(1) : "—";
 
     var elSalvos = document.getElementById("stat-salvos");
-    if (elSalvos) elSalvos.textContent = Store.obterFavoritos().size;
+    if (elSalvos) elSalvos.textContent = (await MAApi.get("/favoritos")).length;
 }
 
-function salvarDadosPerfil() {
+async function salvarDadosPerfil() {
     var nome = document.getElementById("nome").value;
     var email = document.getElementById("email").value;
     var tipo = document.getElementById("tipo").value;
@@ -71,12 +75,7 @@ function salvarDadosPerfil() {
         return;
     }
 
-    usuarioLogado = atualizarUsuarioLogado({
-        nome: nome,
-        email: email,
-        tipo: tipo,
-        biografia: bio
-    });
+    try {usuarioLogado=await MAApi.patch("/me",{nome, ...(usuarioLogado.tipo==="Admin"?{}:{tipo}), biografia:bio});salvarUsuarioLogado(usuarioLogado);}catch(e){alert(e.message);return;}
 
     atualizarHeaderPerfil();
 
@@ -89,7 +88,7 @@ function salvarDadosPerfil() {
 
 // ── ALTERAR SENHA ───────────────────────────────────────────────
 
-function alterarSenha() {
+async function alterarSenha() {
     var senhaAtual = document.getElementById("senha-atual").value;
     var novaSenha = document.getElementById("nova-senha").value;
     var confirmarSenha = document.getElementById("confirmar-senha").value;
@@ -109,17 +108,7 @@ function alterarSenha() {
         return;
     }
 
-    var usuarios = getUsuarios();
-    var registro = usuarios.find(function (u) { return u.email === usuarioLogado.email; });
-
-    if (!registro || registro.senha !== senhaAtual) {
-        alert("Senha atual incorreta.");
-        return;
-    }
-
-    registro.senha = novaSenha;
-    salvarUsuarios(usuarios);
-
+    try {await MAApi.put("/me/senha",{senhaAtual,novaSenha});}catch(e){alert(e.message);return;}
     alert("Senha alterada com sucesso!");
 
     document.getElementById("senha-atual").value = "";
@@ -141,7 +130,7 @@ function carregarNotificacoes() {
     if (checkboxes[2] !== undefined) checkboxes[2].checked = notif.newsletter;
 }
 
-function salvarNotificacoes() {
+async function salvarNotificacoes() {
     var checkboxes = document.querySelectorAll(".checkbox-group input[type='checkbox']");
 
     var notif = {
@@ -150,7 +139,7 @@ function salvarNotificacoes() {
         newsletter: checkboxes[2].checked
     };
 
-    usuarioLogado = atualizarUsuarioLogado({ notificacoes: notif });
+    try {usuarioLogado=await MAApi.patch("/me",{notificacoes:notif});salvarUsuarioLogado(usuarioLogado);}catch(e){alert(e.message);return;}
 
     alert("Preferências salvas com sucesso!");
 }
